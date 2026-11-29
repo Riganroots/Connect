@@ -12,6 +12,7 @@ export async function connectFirebase(config) {
   const auth = authApi.getAuth(app);
   const db = f.getFirestore(app);
   const activities = f.collection(db, "activities");
+  const messagesFor = id => f.collection(db, "activities", id, "messages");
   const memberRef = (uid, id) => f.doc(db, "users", uid, "joinedActivities", id);
   const readActivity = async id => {
     const snapshot = await f.getDoc(f.doc(activities, id));
@@ -35,7 +36,26 @@ export async function connectFirebase(config) {
       for (const plan of await Promise.all(extraIds.map(readActivity))) {
         if (plan) all.set(plan.id, plan);
       }
-      return { plans: [...all.values()].filter(plan => !blockedIds.has(plan.organizerId)), joined };
+      return { plans: [...all.values()].filter(plan => !blockedIds.has(plan.organizerId)), joined, blockedIds };
+    },
+    watchMessages(id, onMessages, onError) {
+      const query = f.query(messagesFor(id), f.orderBy("createdAt", "asc"), f.limitToLast(200));
+      return f.onSnapshot(query, snapshot => {
+        onMessages(snapshot.docs.map(row => {
+          const message = row.data({ serverTimestamps: "estimate" });
+          return { ...message, timestamp: message.createdAt?.toMillis?.() };
+        }));
+      }, onError);
+    },
+    async sendMessage(user, id, text) {
+      const profile = await f.getDoc(f.doc(db, "users", user.uid));
+      const name = String(profile.data()?.displayName || user.displayName || "").trim();
+      await f.addDoc(messagesFor(id), {
+        senderId: user.uid,
+        senderName: name.slice(0, 80) || "Connect Member",
+        text,
+        createdAt: f.serverTimestamp(),
+      });
     },
     async setJoined(uid, id, shouldJoin) {
       const activity = f.doc(activities, id);
