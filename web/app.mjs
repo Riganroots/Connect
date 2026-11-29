@@ -1,6 +1,6 @@
 import { firebaseConfig } from "./firebase-config.mjs";
 import { connectFirebase } from "./firebase.mjs";
-import { categories, dateLabel, demoPlans, openSpots, startDate, timeLabel, today } from "./model.mjs";
+import { categories, dateLabel, demoPlans, matchesDiscovery, openSpots, planProvince, provinces, startDate, timeLabel, today } from "./model.mjs";
 
 const view = document.querySelector("#view");
 const notice = document.querySelector("#mode");
@@ -21,6 +21,8 @@ let appError = "";
 let feedError = "";
 let readNumber = 0;
 let category = "";
+let province = "";
+let query = "";
 let plans = [];
 let joined = new Set();
 let created = [];
@@ -29,7 +31,10 @@ const escape = value => String(value ?? "").replace(/[&<>"']/g, character => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
 }[character]));
 const activityHash = id => "#activity/" + encodeURIComponent(id);
-const meta = plan => [plan.date, plan.time, plan.location].filter(Boolean).map(escape).join(" · ");
+const when = plan => [plan.date, plan.time].filter(Boolean).map(escape).join(" · ");
+const provinceOptions = selected => Object.keys(provinces).map(name =>
+  '<option value="' + name + '"' + (name === selected ? " selected" : "") + ">" + name + "</option>"
+).join("");
 
 function currentPage() {
   const hash = location.hash.slice(1);
@@ -64,12 +69,18 @@ function saveDemo() {
 
 function cards(items, empty) {
   if (!items.length) return '<p class="empty">' + escape(empty) + "</p>";
-  return '<ul class="plan-list">' + items.map(plan =>
-    '<li><a class="plan-card" href="' + escape(activityHash(plan.id)) + '">' +
-    '<span class="tag">' + escape(categories[plan.category] || "Activity") + '</span>' +
-    '<strong>' + escape(plan.title) + '</strong><span class="plan-meta">' + meta(plan) + '</span>' +
-    '<span class="arrow" aria-hidden="true">↗</span></a></li>'
-  ).join("") + "</ul>";
+  return '<ul class="plan-list">' + items.map(plan => {
+    const region = planProvince(plan);
+    const spots = openSpots(plan);
+    const availability = spots === null ? "" : spots ? spots + (spots === 1 ? " spot left" : " spots left") : "Full";
+    const categoryClass = Object.hasOwn(categories, plan.category) ? plan.category.toLowerCase() : "";
+    return '<li><a class="plan-card" href="' + escape(activityHash(plan.id)) + '">' +
+      '<span class="card-labels"><span class="tag ' + categoryClass + '">' + escape(categories[plan.category] || "Activity") +
+      '</span>' + (region ? '<span class="region">' + escape(region) + '</span>' : "") + '</span>' +
+      '<strong>' + escape(plan.title) + '</strong><span class="plan-meta">' + escape(plan.location || "Ask the host") +
+      '</span><span class="plan-meta card-time">' + when(plan) + '</span><span class="card-footer">' +
+      '<span>' + escape(plan.pricePerPerson || "Ask the host") + '</span><span>' + availability + '</span></span></a></li>';
+  }).join("") + "</ul>";
 }
 
 function discoveryResults() {
@@ -80,27 +91,34 @@ function discoveryResults() {
     return;
   }
   const now = today();
-  const upcoming = plans.filter(plan => (!category || plan.category === category) &&
-    (!startDate(plan) || startDate(plan) >= now));
+  const upcoming = plans.filter(plan => (!startDate(plan) || startDate(plan) >= now) &&
+    matchesDiscovery(plan, { province, category, query }));
   upcoming.sort((a, b) => (startDate(a) || "9999").localeCompare(startDate(b) || "9999"));
-  results.innerHTML = cards(upcoming, "No upcoming plans in this category.");
+  document.querySelector("#result-count").textContent = upcoming.length + (upcoming.length === 1 ? " plan" : " plans");
+  results.innerHTML = cards(upcoming, "No plans match your filters. Try a different search or province.");
 }
 
 function discover() {
-  const filters = demo || user ? '<div class="filters" role="group" aria-label="Activity categories">' +
+  const filters = demo || user ? '<div class="filter-panel"><div class="search-row">' +
+    '<label for="discovery-search">Search activities<input id="discovery-search" type="search" placeholder="Try Pokhara or futsal" value="' + escape(query) + '"></label>' +
+    '<label for="discovery-province">Province<select id="discovery-province"><option value="">All Nepal</option>' +
+    provinceOptions(province) + '</select></label></div><div class="filters" role="group" aria-label="Activity categories">' +
     [["", "All"], ...Object.entries(categories)].map(([value, label]) =>
       '<button type="button" data-category="' + value + '" aria-pressed="' + (category === value) + '">' + label + '</button>'
-    ).join("") + "</div>" : "";
+    ).join("") + "</div></div>" : "";
   view.innerHTML = '<section class="hero" aria-labelledby="page-heading"><div class="hero-copy">' +
-    '<h1 id="page-heading">Find your next plan in Kathmandu.</h1>' +
-    '<p>Join a local hike, futsal game, or coffee meetup.</p></div>' +
-    '<figure><img src="' + photo + '" alt="" fetchpriority="high"><figcaption>Trail photography · Poon Hill</figcaption></figure></section>' +
-    '<h2 class="section-heading">Upcoming activities</h2>' + filters + '<div id="results" aria-live="polite"></div>';
+    '<h1 id="page-heading">Make plans across Nepal.</h1>' +
+    '<p>Find a game, a hike or a meetup. Join a local group or start one of your own.</p>' +
+    '<button class="hero-action" type="button" data-browse>Explore activities</button></div>' +
+    '<figure><img src="' + photo + '" alt="" fetchpriority="high"><figcaption>Poon Hill, Gandaki</figcaption></figure></section>' +
+    '<section class="discovery" aria-labelledby="upcoming"><div class="section-title">' +
+    '<h2 id="upcoming" tabindex="-1">Upcoming activities</h2><span id="result-count" role="status"></span></div>' +
+    filters + '<div id="results"></div></section>';
   discoveryResults();
 }
 
 function detail(id) {
-  const back = '<a class="back" href="#">← Discover activities</a>';
+  const back = '<a class="back" href="#">Back to Discover</a>';
   if (!demo && !user) {
     view.innerHTML = back + '<h1>Open this activity</h1><p class="description">Sign in to see the plan.</p>' +
       '<button class="primary" type="button" data-signin>Sign in</button>';
@@ -129,7 +147,8 @@ function detail(id) {
   else if (passed || spots === 0) join = "<p>" + (passed ? "This activity has passed." : "This activity is full.") + "</p>";
   else join = '<button class="primary" type="button" data-join="join">' + (demo ? "Try joining" : "Join plan") + "</button>";
   const share = demo && isHost ? "" : '<button class="quiet" type="button" data-share>Copy activity link</button>';
-  view.innerHTML = '<article class="detail">' + back + '<p>' + escape(categories[plan.category] || "Activity") + '</p>' +
+  view.innerHTML = '<article class="detail">' + back + '<p class="detail-category">' +
+    escape([categories[plan.category] || "Activity", planProvince(plan)].filter(Boolean).join(" · ")) + '</p>' +
     '<h1>' + escape(plan.title) + '</h1><dl class="summary">' +
     details.map(([label, value]) => '<div><dt>' + label + '</dt><dd>' + escape(value) + '</dd></div>').join("") +
     '</dl><h2>About the plan</h2><p class="description">' + escape(plan.description || "Ask the host for more details.") +
@@ -143,10 +162,11 @@ function create() {
     return;
   }
   view.innerHTML = '<section class="editor"><h1>Create a plan</h1><form id="plan-form">' +
-    '<label>Activity title<input name="title" maxlength="200" placeholder="e.g. Saturday futsal in Baluwatar" required></label>' +
+    '<label>Activity title<input name="title" maxlength="200" placeholder="e.g. Saturday futsal" required></label>' +
     '<label>Category<select name="category">' + Object.entries(categories).map(([value, label]) =>
       '<option value="' + value + '">' + label + '</option>').join("") +
-    '</select></label><label>Meeting point<input name="location" maxlength="200" placeholder="Area or venue in Kathmandu Valley" required></label>' +
+    '</select></label><div class="field-row"><label>Province<select name="province" required><option value="">Select a province</option>' +
+    provinceOptions(province) + '</select></label><label>Meeting point<input name="location" maxlength="180" placeholder="Venue and city or district" required></label></div>' +
     '<div class="field-row"><label>Date<input type="date" name="date" min="' + today() + '" required></label>' +
     '<label>Time (Nepal time)<input type="time" name="time" required></label></div>' +
     '<div class="field-row"><label>Cost per person<input name="pricePerPerson" maxlength="80" placeholder="Free or e.g. NPR 300"></label>' +
@@ -177,7 +197,7 @@ function render() {
   account.hidden = !backend;
   account.textContent = user ? "Sign out" : "Sign in";
   notice.hidden = !demo;
-  notice.textContent = demo ? "Demo · Sample plans and changes stay in this browser." : "";
+  notice.textContent = demo ? "Demo · Sample activities. Changes stay in this browser." : "";
   view.setAttribute("aria-busy", String(loading));
   if (appError) view.innerHTML = "<h1>Connect is unavailable</h1><p class='description'>" + escape(appError) + "</p>";
   else if (loading) view.innerHTML = "<p>Loading Connect…</p>";
@@ -257,6 +277,7 @@ view.addEventListener("click", async event => {
   if (button.hasAttribute("data-signin")) openSignIn();
   else if (button.hasAttribute("data-retry")) await refresh();
   else if (button.hasAttribute("data-join")) await changeMembership(button);
+  else if (button.hasAttribute("data-browse")) document.querySelector("#upcoming").focus();
   else if (button.hasAttribute("data-share")) {
     const url = location.href;
     try {
@@ -277,6 +298,18 @@ view.addEventListener("click", async event => {
   }
 });
 
+view.addEventListener("input", event => {
+  if (event.target.id !== "discovery-search") return;
+  query = event.target.value;
+  discoveryResults();
+});
+
+view.addEventListener("change", event => {
+  if (event.target.id !== "discovery-province") return;
+  province = event.target.value;
+  discoveryResults();
+});
+
 view.addEventListener("submit", async event => {
   if (event.target.id !== "plan-form" || !user) return;
   event.preventDefault();
@@ -285,12 +318,13 @@ view.addEventListener("submit", async event => {
   const field = name => String(values.get(name) ?? "").trim();
   const error = form.querySelector("#create-error");
   const date = field("date");
-  if (!field("title") || !field("location") || !field("description") || date < today()) {
-    error.textContent = "Enter a title, meeting point, description and a date from today onward.";
+  const selectedProvince = field("province");
+  if (!field("title") || !field("location") || !field("description") || !Object.hasOwn(provinces, selectedProvince) || date < today()) {
+    error.textContent = "Enter a title, province, meeting point, description and a date from today onward.";
     return;
   }
   const details = {
-    title: field("title"), category: field("category"), location: field("location"),
+    title: field("title"), category: field("category"), location: field("location") + ", " + selectedProvince,
     date: dateLabel(date), time: timeLabel(field("time")), pricePerPerson: field("pricePerPerson") || "Free",
     participantsNeeded: Number(field("participantsNeeded")), description: field("description"),
   };
