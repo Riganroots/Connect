@@ -1,6 +1,6 @@
 # Connect web pilot
 
-The Kathmandu mobile web pilot supports activity discovery, shareable detail links, joining and leaving, creating plans, and viewing joined and hosted activities.
+The Nepal-wide mobile web pilot supports search, discovery across all seven provinces, shareable detail links, joining and leaving, creating plans, and viewing joined and hosted activities.
 
 ## Open locally
 
@@ -14,6 +14,6 @@ By default the app opens in Demo mode. Sample plans illustrate the flow. Joining
 2. Serve the `web/` folder as the site's document root over HTTPS for review. Configure allowed domains and API key restrictions for the host as needed.
 3. Use an existing email/password Connect account. In two separate browser sessions, publish a plan in one, open its link in the other, and verify join, leave, and the respective My plans views. Confirm that the same plan and membership appear on Android. Test against a non-production project before connecting the pilot to live data.
 
-Live discovery currently requires sign-in under the existing Firestore rules. Use a public activity summary with explicitly selected fields to enable guest discovery before the Kathmandu launch. Live discovery loads the 120 most recently created activities plus any joined or directly linked activities needed for the current view. Locations follow the shared Android free-text field. The web checks advertised guest capacity on join. Enforcing that capacity across both clients requires a backend rule change.
+Live discovery currently requires sign-in under the existing Firestore rules. Use a public activity summary with explicitly selected fields to enable guest discovery before launch. Live discovery loads the 120 most recently created activities plus any joined or directly linked activities needed for the current view. New web plans include their selected province in the shared Android location field. Older plans stay visible in All Nepal and appear in a province filter when their location can be recognized. The web checks advertised guest capacity on join. Enforcing that capacity across both clients requires a backend rule change.
 
 This first pass uses existing Firebase Auth and the Android activity and membership document shapes. Group chat and host updates stay in the existing Android flow. The Poon Hill photograph uses Connect's existing [photo credits](../docs/PHOTO_CREDITS.md).
