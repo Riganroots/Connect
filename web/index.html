@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f7f8f5">
-  <meta name="description" content="Find local activities and make plans together in Kathmandu.">
-  <title>Connect · Kathmandu</title>
+  <meta name="theme-color" content="#f5f6f2">
+  <meta name="description" content="Discover local activities and make plans with people across Nepal.">
+  <title>Connect Nepal</title>
   <link rel="stylesheet" href="./styles.css">
 </head>
 <body>
@@ -13,7 +13,11 @@
   <header class="header">
     <div class="header-inner">
       <a class="wordmark" href="#" aria-label="Connect home"><span aria-hidden="true"></span>Connect</a>
-      <span class="city">Kathmandu, Nepal</span>
+      <nav class="navigation" aria-label="Main">
+        <a href="#" data-page="discover">Discover</a>
+        <a href="#mine" data-page="mine">My plans</a>
+        <a href="#create" data-page="create" class="create-link">Create a plan</a>
+      </nav>
       <button type="button" class="quiet account" id="account" hidden>Sign in</button>
     </div>
   </header>
@@ -23,13 +27,6 @@
     <div id="view" aria-busy="true"><p>Loading Connect…</p></div>
     <noscript>Enable JavaScript to browse activities and use Connect.</noscript>
   </main>
-  <nav class="navigation" aria-label="Main">
-    <div>
-      <a href="#" data-page="discover">Discover</a>
-      <a href="#create" data-page="create">Create a plan</a>
-      <a href="#mine" data-page="mine">My plans</a>
-    </div>
-  </nav>
   <dialog id="signin" aria-labelledby="signin-heading">
     <form id="signin-form">
       <h2 id="signin-heading">Sign in to Connect</h2>
