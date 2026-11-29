@@ -25,7 +25,14 @@ let province = "";
 let query = "";
 let plans = [];
 let joined = new Set();
+let blockedIds = new Set();
 let created = [];
+let demoThreads = new Map();
+let chat = null;
+
+const messageTime = new Intl.DateTimeFormat("en-GB", {
+  timeZone: "Asia/Kathmandu", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hour12: true,
+});
 
 const escape = value => String(value ?? "").replace(/[&<>"']/g, character => ({
   "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
@@ -52,6 +59,7 @@ function loadDemo() {
     const saved = JSON.parse(localStorage.getItem(demoKey));
     joined = new Set(Array.isArray(saved?.joined) ? saved.joined : []);
     created = Array.isArray(saved?.created) ? saved.created : [];
+    demoThreads = new Map(Array.isArray(saved?.messages) ? saved.messages : []);
   } catch { /* The preview still works with in-memory data. */ }
   plans = [
     ...demoPlans().map(plan => ({ ...plan, joinedCount: joined.has(plan.id) ? 2 : 1 })),
@@ -61,7 +69,7 @@ function loadDemo() {
 
 function saveDemo() {
   try {
-    localStorage.setItem(demoKey, JSON.stringify({ joined: [...joined], created }));
+    localStorage.setItem(demoKey, JSON.stringify({ joined: [...joined], created, messages: [...demoThreads] }));
   } catch {
     status.textContent = "This browser will keep your preview changes until you reload.";
   }
@@ -131,6 +139,7 @@ function detail(id) {
   }
   const isHost = plan.organizerId === user?.uid;
   const isJoined = joined.has(id);
+  const canChat = isHost || isJoined;
   const spots = openSpots(plan);
   const date = startDate(plan);
   const passed = date && date < today();
@@ -152,7 +161,112 @@ function detail(id) {
     '<h1>' + escape(plan.title) + '</h1><dl class="summary">' +
     details.map(([label, value]) => '<div><dt>' + label + '</dt><dd>' + escape(value) + '</dd></div>').join("") +
     '</dl><h2>About the plan</h2><p class="description">' + escape(plan.description || "Ask the host for more details.") +
-    '</p><div class="actions">' + join + share + '</div></article>';
+    '</p><div class="actions">' + join +
+    (canChat ? '<button class="primary" type="button" data-open-chat>Open activity chat</button>' : "") +
+    share + '</div>' + chatSection(canChat) + '</article>';
+  if (canChat) openThread(plan);
+}
+
+function chatSection(canChat) {
+  const locked = "<p>Join this plan to message the host and other participants.</p>";
+  const thread = '<div class="chat-thread" id="chat-thread"></div>' +
+    '<form id="chat-form"><label for="chat-message">Your message</label>' +
+    '<textarea id="chat-message" name="message" rows="2" maxlength="1000" required></textarea>' +
+    '<div class="actions"><button class="primary" type="submit">Send message</button></div>' +
+    '<p id="chat-error" class="error" role="alert"></p></form>';
+  return '<section class="activity-chat" aria-labelledby="chat-heading"><h2 id="chat-heading" tabindex="-1">Activity chat</h2>' +
+    (canChat ? thread : locked) + "</section>";
+}
+
+function closeThread() {
+  chat?.unsubscribe?.();
+  chat = null;
+}
+
+function showMessages() {
+  const thread = document.querySelector("#chat-thread");
+  if (!chat || !thread) return;
+  if (chat.error) {
+    thread.innerHTML = '<p role="status">Couldn’t load messages.</p><button class="quiet" type="button" data-chat-retry>Retry chat</button>';
+    return;
+  }
+  const messages = chat.messages.filter(message => message.text && !blockedIds.has(message.senderId));
+  if (!messages.length) {
+    thread.innerHTML = '<p role="status">' + (chat.loading ? "Loading messages…" : "No messages yet. Say hello!") + "</p>";
+    return;
+  }
+  const pinned = thread.scrollHeight - thread.scrollTop - thread.clientHeight < 40;
+  thread.innerHTML = '<ol aria-label="Messages">' + messages.map(message => {
+    const mine = message.senderId === chat.uid;
+    const date = Number.isFinite(message.timestamp) ? messageTime.format(message.timestamp) : "";
+    return '<li class="message' + (mine ? " own-message" : "") + '"><div><strong>' +
+      escape(mine ? "You" : message.senderName || "Connect Member") + '</strong>' +
+      (date ? '<span>' + escape(date) + '</span>' : "") + '</div><p>' + escape(message.text) + '</p></li>';
+  }).join("") + "</ol>";
+  if (pinned) thread.scrollTop = thread.scrollHeight;
+}
+
+function openThread(plan) {
+  if (chat?.id === plan.id && chat.uid === user.uid) {
+    showMessages();
+    return;
+  }
+  closeThread();
+  const thread = { id: plan.id, uid: user.uid, messages: [], loading: !demo };
+  chat = thread;
+  if (demo) {
+    thread.messages = [
+      ...(plan.organizerId === demoId ? [] : [{ senderId: plan.organizerId, senderName: plan.organizerName,
+        text: "Welcome! If you have a question about the plan or meeting point, ask here." }]),
+      ...(demoThreads.get(plan.id) ?? []),
+    ];
+  } else {
+    thread.unsubscribe = backend.watchMessages(plan.id, messages => {
+      if (chat !== thread) return;
+      thread.messages = messages;
+      thread.loading = false;
+      showMessages();
+    }, () => {
+      if (chat !== thread) return;
+      thread.error = true;
+      showMessages();
+    });
+  }
+  showMessages();
+}
+
+async function sendChat(form) {
+  const thread = chat;
+  const text = form.elements.message.value.trim();
+  if (!thread || !user || thread.uid !== user.uid) return;
+  const button = form.querySelector("button[type=submit]");
+  const error = form.querySelector("#chat-error");
+  if (button.disabled) return;
+  if (!text || text.length > 1000) {
+    error.textContent = "Enter a message between 1 and 1,000 characters.";
+    return;
+  }
+  button.disabled = true;
+  error.textContent = "";
+  try {
+    if (demo) {
+      const message = { senderId: thread.uid, text, timestamp: Date.now() };
+      demoThreads.set(thread.id, [...(demoThreads.get(thread.id) ?? []), message].slice(-200));
+      thread.messages = [...thread.messages, message].slice(-200);
+      saveDemo();
+      showMessages();
+    } else {
+      await backend.sendMessage(user, thread.id, text);
+    }
+    if (chat === thread && form.isConnected) {
+      if (form.elements.message.value.trim() === text) form.reset();
+      form.elements.message.focus();
+    }
+  } catch {
+    error.textContent = "Couldn’t send your message. Check your connection and try again.";
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function create() {
@@ -190,6 +304,9 @@ function mine() {
 
 function render() {
   const { page, id } = currentPage();
+  const activity = page === "activity" && plans.find(plan => plan.id === id);
+  if (chat && (loading || feedError || !activity || !user || user.uid !== chat.uid ||
+      !(activity.organizerId === user.uid || joined.has(id)))) closeThread();
   document.querySelectorAll("[data-page]").forEach(link => {
     if (link.dataset.page === (page === "activity" ? "discover" : page)) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
@@ -219,7 +336,7 @@ async function refresh() {
   try {
     const result = await backend.readFeed(uid, currentPage().id);
     if (number !== readNumber || uid !== user?.uid) return;
-    ({ plans, joined } = result);
+    ({ plans, joined, blockedIds } = result);
   } catch {
     if (number === readNumber) feedError = "Unable to load plans.";
   } finally {
@@ -277,6 +394,11 @@ view.addEventListener("click", async event => {
   if (button.hasAttribute("data-signin")) openSignIn();
   else if (button.hasAttribute("data-retry")) await refresh();
   else if (button.hasAttribute("data-join")) await changeMembership(button);
+  else if (button.hasAttribute("data-open-chat")) document.querySelector("#chat-message")?.focus();
+  else if (button.hasAttribute("data-chat-retry")) {
+    closeThread();
+    render();
+  }
   else if (button.hasAttribute("data-browse")) document.querySelector("#upcoming").focus();
   else if (button.hasAttribute("data-share")) {
     const url = location.href;
@@ -311,6 +433,11 @@ view.addEventListener("change", event => {
 });
 
 view.addEventListener("submit", async event => {
+  if (event.target.id === "chat-form") {
+    event.preventDefault();
+    await sendChat(event.target);
+    return;
+  }
   if (event.target.id !== "plan-form" || !user) return;
   event.preventDefault();
   const form = event.target;
@@ -396,6 +523,7 @@ if (demo) {
       user = nextUser;
       plans = [];
       joined = new Set();
+      blockedIds = new Set();
       status.textContent = "";
       feedError = "";
       loading = false;
