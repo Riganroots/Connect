@@ -1,6 +1,6 @@
 # Connect web pilot
 
-The Nepal-wide mobile web pilot supports search, discovery across all seven provinces, shareable detail links, joining and leaving, creating plans, and viewing joined and hosted activities.
+The Nepal-wide mobile web pilot supports search, discovery across all seven provinces, shareable detail links, joining and leaving, creating plans, and viewing joined and hosted activities, plus a group chat for each activity.
 
 ## Open locally
 
@@ -16,4 +16,4 @@ By default the app opens in Demo mode. Sample plans illustrate the flow. Joining
 
 Live discovery currently requires sign-in under the existing Firestore rules. Use a public activity summary with explicitly selected fields to enable guest discovery before launch. Live discovery loads the 120 most recently created activities plus any joined or directly linked activities needed for the current view. New web plans include their selected province in the shared Android location field. Older plans stay visible in All Nepal and appear in a province filter when their location can be recognized. The web checks advertised guest capacity on join. Enforcing that capacity across both clients requires a backend rule change.
 
-This first pass uses existing Firebase Auth and the Android activity and membership document shapes. Group chat and host updates stay in the existing Android flow. The Poon Hill photograph uses Connect's existing [photo credits](../docs/PHOTO_CREDITS.md).
+This first pass uses existing Firebase Auth and the Android activity and membership document shapes. Each activity has a group chat shared by the host and joined participants. Live messages use the same Firestore thread and access rules as Android. Demo messages stay in the current browser. The Poon Hill photograph uses Connect's existing [photo credits](../docs/PHOTO_CREDITS.md).
